@@ -1,6 +1,7 @@
 import { supabase } from '@/integrations/supabase/client';
 import { fetchSiteRows } from '@/lib/npiOrderStore';
 import { isNrePart, computeNreStats } from '@/utils/npiNre';
+import { parseNpiOrderDate } from '@/utils/npiOrderDate';
 
 
 export type Row = Record<string, any>;
@@ -42,16 +43,7 @@ export const toNum = (v: any): number => {
 
 const toStr = (v: any): string => (v === null || v === undefined ? '' : String(v).trim());
 
-const excelDateToJS = (v: any): Date | null => {
-  if (!v && v !== 0) return null;
-  if (v instanceof Date) return isNaN(v.getTime()) ? null : v;
-  if (typeof v === 'number' && v > 25000 && v < 80000) {
-    const d = new Date(Math.round((v - 25569) * 86400 * 1000));
-    return isNaN(d.getTime()) ? null : d;
-  }
-  const d = new Date(v);
-  return isNaN(d.getTime()) ? null : d;
-};
+const excelDateToJS = parseNpiOrderDate;
 
 export const isOpenStatus = (s: string): boolean => {
   const raw = String(s || '').trim();

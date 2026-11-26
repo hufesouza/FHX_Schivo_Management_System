@@ -6,3 +6,4 @@
 
 # NPI reporting
 - Use the shared NRE classification helper on normalized part numbers in dashboards and PDF aggregations, so saved rows and future uploads use the same rule without rewriting source data.
+- Parse ERP order dates through the shared date helper and preserve text dates during delimited upload, so day/month values are neither discarded nor swapped by spreadsheet inference.

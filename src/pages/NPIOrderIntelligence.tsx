@@ -35,6 +35,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { TopCustomersPanel } from '@/components/npi-order/TopCustomersPanel';
 import { isNrePart, computeNreStats } from '@/utils/npiNre';
+import { parseNpiOrderDate } from '@/utils/npiOrderDate';
 
 type Row = Record<string, any>;
 
@@ -77,16 +78,7 @@ const toNum = (v: any): number => {
 
 const toStr = (v: any): string => (v === null || v === undefined ? '' : String(v).trim());
 
-const excelDateToJS = (v: any): Date | null => {
-  if (!v && v !== 0) return null;
-  if (v instanceof Date) return isNaN(v.getTime()) ? null : v;
-  if (typeof v === 'number' && v > 25000 && v < 80000) {
-    const d = new Date(Math.round((v - 25569) * 86400 * 1000));
-    return isNaN(d.getTime()) ? null : d;
-  }
-  const d = new Date(v);
-  return isNaN(d.getTime()) ? null : d;
-};
+const excelDateToJS = parseNpiOrderDate;
 
 /** C = Closed/Invoiced, O = Open/To-be-invoiced. Any other value falls back to keyword logic. */
 const isOpenStatus = (s: string): boolean => {
@@ -263,7 +255,7 @@ export default function NPIOrderIntelligence() {
       // Some ERP exports are UTF-16 tab-separated text saved with a .xls extension.
       const isUtf16 = bytes.length > 1 && ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff));
       const wb = isUtf16
-        ? XLSX.read(new TextDecoder(bytes[0] === 0xff ? 'utf-16le' : 'utf-16be').decode(bytes).replace(/^\uFEFF/, ''), { type: 'string', FS: '\t', cellDates: true })
+        ? XLSX.read(new TextDecoder(bytes[0] === 0xff ? 'utf-16le' : 'utf-16be').decode(bytes).replace(/^\uFEFF/, ''), { type: 'string', FS: '\t', raw: true })
         : XLSX.read(buf, { type: 'array', cellDates: true });
       // PlainView spreadsheets ship several tabs; prefer the pre-filtered NPI sheet.
       let sheetName = wb.SheetNames[0];
