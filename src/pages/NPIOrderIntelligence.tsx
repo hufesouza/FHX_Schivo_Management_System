@@ -257,7 +257,12 @@ export default function NPIOrderIntelligence() {
     setBusy(true);
     try {
       const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf, { type: 'array', cellDates: true });
+      const bytes = new Uint8Array(buf);
+      // Some ERP exports are UTF-16 tab-separated text saved with a .xls extension.
+      const isUtf16 = bytes.length > 1 && ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff));
+      const wb = isUtf16
+        ? XLSX.read(new TextDecoder(bytes[0] === 0xff ? 'utf-16le' : 'utf-16be').decode(bytes).replace(/^\uFEFF/, ''), { type: 'string', FS: '\t', cellDates: true })
+        : XLSX.read(buf, { type: 'array', cellDates: true });
       // PlainView spreadsheets ship several tabs; prefer the pre-filtered NPI sheet.
       let sheetName = wb.SheetNames[0];
       if (site === 'plainview') {
