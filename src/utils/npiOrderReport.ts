@@ -1,5 +1,6 @@
 import { supabase } from '@/integrations/supabase/client';
 import { fetchSiteRows } from '@/lib/npiOrderStore';
+import { isNrePart, computeNreStats } from '@/utils/npiNre';
 
 
 export type Row = Record<string, any>;
@@ -77,10 +78,11 @@ export type NormRow = {
   commodity: string;
   date: Date | null;
   isNpi: boolean;
+  isNre: boolean;
 };
 
 export const normaliseRows = (rows: Row[]): { rows: NormRow[]; hasNpiCol: boolean } => {
-  const cols = rows.length ? Object.keys(rows[0]) : [];
+  const cols = Array.from(new Set(rows.slice(0, 500).flatMap(row => Object.keys(row))));
   const colMap = {
     customer: findCol(cols, ['customer_name', 'customername', 'customer name', 'customer', 'client', 'account']),
     po: findCol(cols, ['so_number', 'sonumber', 'so number', 'so no', 'po', 'po number', 'po no', 'purchase order', 'order no', 'order number']),
@@ -97,6 +99,7 @@ export const normaliseRows = (rows: Row[]): { rows: NormRow[]; hasNpiCol: boolea
       customer: colMap.customer ? toStr(r[colMap.customer]) : '',
       po: colMap.po ? toStr(r[colMap.po]) : '',
       part: colMap.part ? toStr(r[colMap.part]) : '',
+      isNre: isNrePart(colMap.part ? r[colMap.part] : ''),
       revenue: colMap.revenue ? toNum(r[colMap.revenue]) : 0,
       status: colMap.status ? toStr(r[colMap.status]) : '',
       commodity: colMap.commodity ? toStr(r[colMap.commodity]) : '',
@@ -190,6 +193,8 @@ export type SiteStats = {
   parts: number;
   revenue: number;
   openLines: number;
+  nreRevenue: number;
+  nreLines: number;
   openRevenue: number;
   closedLines: number;
   closedRevenue: number;
@@ -225,8 +230,9 @@ export const computeSiteStats = (
   npiOnly: boolean
 ): SiteStats => {
   let rows = ds.rows;
-  if (npiOnly && ds.hasNpiCol) rows = rows.filter(r => r.isNpi);
   if (year !== 'all') rows = rows.filter(r => r.date && String(r.date.getFullYear()) === year);
+  const nre = computeNreStats(rows);
+  if (npiOnly && ds.hasNpiCol) rows = rows.filter(r => r.isNpi);
 
   const revenue = rows.reduce((s, r) => s + r.revenue, 0);
   const open = rows.filter(r => isOpenStatus(r.status));
@@ -313,8 +319,10 @@ export const computeSiteStats = (
     lines: rows.length,
     orders,
     customers: new Set(rows.map(r => r.customer).filter(Boolean)).size,
-    parts: new Set(rows.map(r => r.part).filter(Boolean)).size,
+    parts: new Set(rows.filter(r => !isNrePart(r.part)).map(r => r.part).filter(Boolean)).size,
     revenue,
+    nreRevenue: nre.revenue,
+    nreLines: nre.lines,
     openLines: open.length,
     openRevenue: open.reduce((s, r) => s + r.revenue, 0),
     closedLines: closed.length,

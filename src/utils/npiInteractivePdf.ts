@@ -1,6 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { NormRow, SiteDataset, isOpenStatus, getSiteRevenueTarget } from '@/utils/npiOrderReport';
+import { isNrePart } from '@/utils/npiNre';
 
 /**
  * Interactive GROUP customer report.
@@ -16,7 +17,7 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 const mKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 const mLabel = (k: string) => `${MON[Number(k.slice(5, 7)) - 1]} ${k.slice(2, 4)}`;
 
-type Cell = { t: number; o: number; c: number };
+type Cell = { t: number; o: number; c: number; nre: number };
 
 export type SiteBlock = {
   label: string;
@@ -25,6 +26,7 @@ export type SiteBlock = {
   cust: Record<string, Record<string, Cell>>;
   custTotals: Record<string, number>;
   totals: Record<string, number>;
+  nreTotals: Record<string, number>;
 };
 
 export type ExecParams = {
@@ -49,7 +51,7 @@ export type InteractiveGroupData = {
   params: ExecParams;
 };
 
-const emptyCell = (): Cell => ({ t: 0, o: 0, c: 0 });
+const emptyCell = (): Cell => ({ t: 0, o: 0, c: 0, nre: 0 });
 
 export const buildInteractiveGroupData = (
   inputs: { ds: SiteDataset; label: string; companyRevenue?: number }[],
@@ -62,25 +64,28 @@ export const buildInteractiveGroupData = (
 
   const prepared = inputs.map(({ ds, label, companyRevenue }) => {
     let rows: NormRow[] = ds.rows;
-    if (npiOnly && ds.hasNpiCol) rows = rows.filter(r => r.isNpi);
     if (year !== 'all') rows = rows.filter(r => r.date && String(r.date.getFullYear()) === year);
+    const nreRows = rows.filter(r => r.date && isNrePart(r.part));
+    if (npiOnly && ds.hasNpiCol) rows = rows.filter(r => r.isNpi);
     return {
       label,
       rows: rows.filter(r => r.date),
+      nreRows,
       companyRevenue: companyRevenue ?? getSiteRevenueTarget(ds.site, year),
     };
   });
 
   const allKeys = Array.from(
-    new Set(prepared.flatMap(p => p.rows.map(r => mKey(r.date!))))
+    new Set(prepared.flatMap(p => [...p.rows, ...p.nreRows].flatMap(r => r.date ? [mKey(r.date)] : [])))
   ).sort();
   const months = allKeys.slice(-maxMonths);
   const monthSet = new Set(months);
 
-  const blockFrom = (label: string, rows: NormRow[], companyRevenue: number): SiteBlock => {
+  const blockFrom = (label: string, rows: NormRow[], companyRevenue: number, nreRows: NormRow[]): SiteBlock => {
     const cust: Record<string, Record<string, Cell>> = {};
     const custTotals: Record<string, number> = {};
     const totals: Record<string, number> = {};
+    const nreTotals: Record<string, number> = {};
     months.forEach(k => { totals[k] = 0; });
 
     rows.forEach(r => {
@@ -96,18 +101,32 @@ export const buildInteractiveGroupData = (
       custTotals[name] = (custTotals[name] || 0) + r.revenue;
     });
 
+    // NRE remains visible even when the source's NPI flag is No.
+    nreRows.forEach(r => {
+      if (!r.date) return;
+      const k = mKey(r.date);
+      if (!monthSet.has(k)) return;
+      nreTotals[k] = (nreTotals[k] || 0) + r.revenue;
+      const name = r.customer || 'Unknown';
+      if (cust[name]) {
+        if (!cust[name][k]) cust[name][k] = emptyCell();
+        cust[name][k].nre += r.revenue;
+      }
+    });
+
     const customers = Object.keys(cust).sort((a, b) => (custTotals[b] || 0) - (custTotals[a] || 0));
-    return { label, companyRevenue, customers, cust, custTotals, totals };
+    return { label, companyRevenue, customers, cust, custTotals, totals, nreTotals };
   };
 
-  const siteBlocks = prepared.map(p => blockFrom(p.label, p.rows, p.companyRevenue));
+  const siteBlocks = prepared.map(p => blockFrom(p.label, p.rows, p.companyRevenue, p.nreRows));
   const sites: SiteBlock[] =
     siteBlocks.length > 1
       ? [
           blockFrom(
             'All sites (group)',
             prepared.flatMap(p => p.rows),
-            prepared.reduce((s, p) => s + p.companyRevenue, 0)
+            prepared.reduce((s, p) => s + p.companyRevenue, 0),
+            prepared.flatMap(p => p.nreRows)
           ),
           ...siteBlocks,
         ]
@@ -171,6 +190,7 @@ export async function exportInteractiveGroupReport(data: InteractiveGroupData) {
 
   const cellOf = (S: SiteBlock, c: string, k: string): Cell => S.cust[c]?.[k] || emptyCell();
   const siteTotal = (S: SiteBlock) => data.months.reduce((s, m) => s + (S.totals[m.k] || 0), 0);
+  const siteNre = (S: SiteBlock) => data.months.reduce((s, m) => s + (S.nreTotals[m.k] || 0), 0);
   const npvi = (rev: number, company: number) => (company > 0 ? (rev / company) * 100 : null);
   const ranking = (S: SiteBlock, k: string) =>
     S.customers.map(c => ({ n: c, v: cellOf(S, c, k).t })).filter(r => r.v > 0).sort((a, b) => b.v - a.v);
@@ -294,10 +314,13 @@ export async function exportInteractiveGroupReport(data: InteractiveGroupData) {
       pdf.setFillColor(...k.accent);
       pdf.rect(x, y, 1.5, cardH, 'F');
       pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(6);
+      pdf.setFontSize(kpis.length > 6 ? 5 : 6);
       pdf.setTextColor(71, 85, 105);
-      pdf.text(k.label.toUpperCase(), x + 4, y + 5);
+      const labelLines = pdf.splitTextToSize(k.label.toUpperCase(), cw - 8);
+      pdf.text(labelLines, x + 4, y + 4, { lineHeightFactor: 1.05 });
       pdf.setFontSize(k.value.length > 16 ? 8.5 : 11.5);
+      const valueWidth = pdf.getTextWidth(clip(k.value, 34));
+      if (valueWidth > cw - 8) pdf.setFontSize(pdf.getFontSize() * (cw - 8) / valueWidth);
       pdf.setTextColor(15, 23, 42);
       pdf.text(clip(k.value, 34), x + 4, y + cardH - 4);
     });
@@ -350,6 +373,7 @@ export async function exportInteractiveGroupReport(data: InteractiveGroupData) {
       { label: 'Invoiced (closed)', value: fmtEur(gClosed), accent: [16, 185, 129], tint: [236, 253, 245] },
       { label: 'To invoice (open)', value: fmtEur(gOpen), accent: [245, 158, 11], tint: [255, 251, 235] },
       { label: 'Customers', value: String(G.customers.length), accent: [100, 116, 139], tint: [248, 250, 252] },
+      { label: 'NRE Revenue (SO1)', value: fmtEur(siteNre(G)), accent: [59, 130, 246], tint: [239, 246, 255] },
     ], 42);
 
     // KPI row 2 - projected revenue metrics
@@ -476,6 +500,7 @@ export async function exportInteractiveGroupReport(data: InteractiveGroupData) {
       { label: 'Invoiced (closed)', value: fmtEur(gClosed), accent: [16, 185, 129], tint: [236, 253, 245] },
       { label: 'To invoice (open)', value: fmtEur(gOpen), accent: [245, 158, 11], tint: [255, 251, 235] },
       { label: 'Customers', value: String(G.customers.length), accent: [100, 116, 139], tint: [248, 250, 252] },
+      { label: 'NRE Revenue (SO1)', value: fmtEur(siteNre(G)), accent: [59, 130, 246], tint: [239, 246, 255] },
     ], 42);
 
     sectionTitle('Site comparison', y);
@@ -590,6 +615,7 @@ export async function exportInteractiveGroupReport(data: InteractiveGroupData) {
         { label: 'Invoiced (closed)', value: fmtEur(closed), accent: [16, 185, 129], tint: [236, 253, 245] },
         { label: 'To invoice (open)', value: fmtEur(open), accent: [245, 158, 11], tint: [255, 251, 235] },
         { label: 'Month over month', value: fmtPct(mom), accent: [37, 99, 235], tint: [239, 246, 255] },
+        { label: 'NRE Revenue (SO1)', value: fmtEur(S.nreTotals[k] || 0), accent: [59, 130, 246], tint: [239, 246, 255] },
       ], y);
 
       sectionTitle(`Top 10 Customers - ${S.label} - ${m.label}`, y);
@@ -739,6 +765,7 @@ export async function exportInteractiveGroupReport(data: InteractiveGroupData) {
         { label: 'Invoiced (closed)', value: fmtEur(closed), accent: [16, 185, 129], tint: [236, 253, 245] },
         { label: 'To invoice (open)', value: fmtEur(open), accent: [245, 158, 11], tint: [255, 251, 235] },
         { label: 'Best month', value: `${data.months[bestIdx].label} ${fmtEur(vals[bestIdx].t)}`, accent: [37, 99, 235], tint: [239, 246, 255] },
+        { label: 'NRE Revenue (SO1)', value: fmtEur(vals.reduce((s, c) => s + c.nre, 0)), accent: [59, 130, 246], tint: [239, 246, 255] },
         { label: 'Active months', value: `${active} of ${nMonths}`, accent: [100, 116, 139], tint: [248, 250, 252] },
         { label: 'Last vs prev month', value: prev > 0 ? fmtPct(((last - prev) / prev) * 100) : last > 0 ? 'new' : 'n/a', accent: [244, 63, 94], tint: [255, 241, 242] },
       ], y);

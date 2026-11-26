@@ -3,3 +3,6 @@
 - Keep sourcing unknown until explicitly entered; a drawing reference alone does not establish manufacture or purchase.
 - Normalize sourcing through the shared assembly type helpers so the editor and flowchart use consistent manufacturing-location and supplier rules.
 - Resolve finished-assembly selection through the shared side-aware helper, preferring the same drawing family, so side filters cannot leave an opposite-side root selected.
+
+# NPI reporting
+- Use the shared NRE classification helper on normalized part numbers in dashboards and PDF aggregations, so saved rows and future uploads use the same rule without rewriting source data.

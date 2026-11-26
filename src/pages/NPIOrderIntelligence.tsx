@@ -34,6 +34,7 @@ import jsPDF from 'jspdf';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { TopCustomersPanel } from '@/components/npi-order/TopCustomersPanel';
+import { isNrePart, computeNreStats } from '@/utils/npiNre';
 
 type Row = Record<string, any>;
 
@@ -133,6 +134,7 @@ type NormRow = {
   commodity: string;
   date: Date | null;
   isNpi: boolean;
+  isNre: boolean;
 };
 
 export default function NPIOrderIntelligence() {
@@ -362,6 +364,7 @@ export default function NPIOrderIntelligence() {
       customer: colMap.customer ? toStr(r[colMap.customer]) : '',
       po: colMap.po ? toStr(r[colMap.po]) : '',
       part: colMap.part ? toStr(r[colMap.part]) : '',
+      isNre: isNrePart(colMap.part ? r[colMap.part] : ''),
       revenue: colMap.revenue ? toNum(r[colMap.revenue]) : 0,
       status: colMap.status ? toStr(r[colMap.status]) : '',
       commodity: colMap.commodity ? toStr(r[colMap.commodity]) : '',
@@ -416,17 +419,20 @@ export default function NPIOrderIntelligence() {
     return list;
   }, [base, applyCommonFilters, fYear]);
 
-  const computeKpis = (list: NormRow[]) => {
+  const computeKpis = (list: NormRow[], nreSource: NormRow[]) => {
     const total = list.length;
     const open = list.filter(r => isOpenStatus(r.status));
     const closed = list.filter(r => !isOpenStatus(r.status) && r.status);
     const totalRev = list.reduce((s, r) => s + r.revenue, 0);
     const openRev = open.reduce((s, r) => s + r.revenue, 0);
     const closedRev = closed.reduce((s, r) => s + r.revenue, 0);
-    return { total, open: open.length, closed: closed.length, totalRev, openRev, closedRev };
+    const nre = computeNreStats(nreSource);
+    return { total, open: open.length, closed: closed.length, totalRev, openRev, closedRev, nreRev: nre.revenue, nreLines: nre.lines };
   };
 
-  const kpis = useMemo(() => computeKpis(filtered), [filtered]);
+  // NRE is independent of the NPI-only switch, but respects all other filters.
+  const nreSource = useMemo(() => applyCommonFilters(normalised), [applyCommonFilters, normalised]);
+  const kpis = useMemo(() => computeKpis(filtered, nreSource.filter(r => fYear === 'all' || (r.date && String(r.date.getFullYear()) === fYear))), [filtered, nreSource, fYear]);
   const effectiveCompanyRev = fYear !== 'all' ? yearRevenue : totalCompanyRevenue;
   const npvi = effectiveCompanyRev > 0 ? (kpis.totalRev / effectiveCompanyRev) * 100 : 0;
 
@@ -605,8 +611,8 @@ export default function NPIOrderIntelligence() {
   const dataA = useMemo(() => yearA ? filteredForYear(yA) : [], [yearA, yA, filteredForYear]);
   const dataB = useMemo(() => yearB ? filteredForYear(yB) : [], [yearB, yB, filteredForYear]);
 
-  const kpisA = useMemo(() => computeKpis(dataA), [dataA]);
-  const kpisB = useMemo(() => computeKpis(dataB), [dataB]);
+  const kpisA = useMemo(() => computeKpis(dataA, nreSource.filter(r => r.date && r.date.getFullYear() === yA)), [dataA, nreSource, yA]);
+  const kpisB = useMemo(() => computeKpis(dataB, nreSource.filter(r => r.date && r.date.getFullYear() === yB)), [dataB, nreSource, yB]);
   const npviA = companyRevA > 0 ? (kpisA.totalRev / companyRevA) * 100 : 0;
   const npviB = companyRevB > 0 ? (kpisB.totalRev / companyRevB) * 100 : 0;
 
@@ -749,6 +755,7 @@ export default function NPIOrderIntelligence() {
         { label: 'Total NPI Revenue', value: fmtEur(kpis.totalRev), accent: [59, 130, 246] },
         { label: 'Open Order Value', value: fmtEur(kpis.openRev), accent: [245, 158, 11] },
         { label: 'Closed Order Value', value: fmtEur(kpis.closedRev), accent: [16, 185, 129] },
+        { label: 'NRE Revenue (SO1)', value: fmtEur(kpis.nreRev), accent: [59, 130, 246] },
       ];
       const gap = 3;
       const cardW = (pw - margin * 2 - gap * 2) / 3;
@@ -772,7 +779,7 @@ export default function NPIOrderIntelligence() {
         pdf.setFont('helvetica', 'bold');
         pdf.text(k.value, x + 4, cy + 14);
       });
-      y += cardH * 2 + gap + 5;
+      y += Math.ceil(kpiData.length / 3) * (cardH + gap) + 2;
 
       // NPVI
       pdf.setFillColor(239, 246, 255);
@@ -1121,13 +1128,14 @@ export default function NPIOrderIntelligence() {
             {viewMode === 'single' ? (
               <div ref={dashRef} className="space-y-6">
                 {/* KPIs */}
-                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
                   <KpiCard label="Total Orders" value={fmtNum(kpis.total)} icon={Package} />
                   <KpiCard label="Open Orders" value={fmtNum(kpis.open)} icon={Clock} tone="amber" />
                   <KpiCard label="Closed Orders" value={fmtNum(kpis.closed)} icon={CheckCircle2} tone="green" />
                   <KpiCard label="Total NPI Revenue" value={fmtEur(kpis.totalRev)} icon={Euro} tone="primary" />
                   <KpiCard label="Open Value (To Invoice)" value={fmtEur(kpis.openRev)} icon={Euro} tone="amber" />
                   <KpiCard label="Closed Value (Invoiced)" value={fmtEur(kpis.closedRev)} icon={Euro} tone="green" />
+                  <KpiCard label="NRE Revenue (SO1)" value={fmtEur(kpis.nreRev)} icon={Euro} tone="primary" detail={`${fmtNum(kpis.nreLines)} lines · Non-Recurring Engineering`} />
                 </div>
 
                 {/* Reconciliation helper: explains any gap vs the raw column total */}
@@ -1397,6 +1405,7 @@ export default function NPIOrderIntelligence() {
                   <CompareCard label="Total NPI Revenue" a={kpisA.totalRev} b={kpisB.totalRev} yearA={yearA} yearB={yearB} currency />
                   <CompareCard label="Open Value (To Invoice)" a={kpisA.openRev} b={kpisB.openRev} yearA={yearA} yearB={yearB} currency />
                   <CompareCard label="Closed Value (Invoiced)" a={kpisA.closedRev} b={kpisB.closedRev} yearA={yearA} yearB={yearB} currency />
+                  <CompareCard label="NRE Revenue (SO1)" a={kpisA.nreRev} b={kpisB.nreRev} yearA={yearA} yearB={yearB} currency />
                   <NpviCompareCard yearA={yearA} yearB={yearB} npviA={npviA} npviB={npviB} />
                 </div>
 
@@ -1581,6 +1590,7 @@ export default function NPIOrderIntelligence() {
               <CompareCardExport label="Total NPI Revenue" a={kpisA.totalRev} b={kpisB.totalRev} yearA={yearA} yearB={yearB} currency />
               <CompareCardExport label="Open Value (To Invoice)" a={kpisA.openRev} b={kpisB.openRev} yearA={yearA} yearB={yearB} currency />
               <CompareCardExport label="Closed Value (Invoiced)" a={kpisA.closedRev} b={kpisB.closedRev} yearA={yearA} yearB={yearB} currency />
+              <CompareCardExport label="NRE Revenue (SO1)" a={kpisA.nreRev} b={kpisB.nreRev} yearA={yearA} yearB={yearB} currency />
               <CompareCardExport label="NPVI (Vitality Index)" a={npviA} b={npviB} yearA={yearA} yearB={yearB} suffix="%" highlight />
             </div>
           </div>
@@ -1590,7 +1600,7 @@ export default function NPIOrderIntelligence() {
   );
 }
 
-function KpiCard({ label, value, icon: Icon, tone = 'default' }: { label: string; value: string; icon: any; tone?: 'default' | 'primary' | 'green' | 'amber' }) {
+function KpiCard({ label, value, icon: Icon, tone = 'default', detail }: { label: string; value: string; icon: any; tone?: 'default' | 'primary' | 'green' | 'amber'; detail?: string }) {
   const toneClass = {
     default: 'bg-muted text-foreground',
     primary: 'bg-primary/10 text-primary',
@@ -1604,6 +1614,7 @@ function KpiCard({ label, value, icon: Icon, tone = 'default' }: { label: string
           <div className="min-w-0">
             <div className="text-xs text-muted-foreground truncate">{label}</div>
             <div className="text-xl font-semibold mt-1 truncate">{value}</div>
+            {detail && <div className="mt-1 text-xs text-muted-foreground">{detail}</div>}
           </div>
           <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${toneClass}`}>
             <Icon className="h-4 w-4" />
@@ -1724,7 +1735,7 @@ function OrdersTable({ rows }: { rows: Array<{ customer: string; po: string; par
             <TableRow key={i}>
               <TableCell className="font-medium">{r.customer || '—'}</TableCell>
               <TableCell>{r.po || '—'}</TableCell>
-              <TableCell>{r.part || '—'}</TableCell>
+              <TableCell>{r.part || '—'} {isNrePart(r.part) && <Badge variant="secondary" title="Non-Recurring Engineering">NRE</Badge>}</TableCell>
               <TableCell className="text-right tabular-nums">{fmtEur(r.revenue)}</TableCell>
               <TableCell><Badge variant="outline">{statusLabel(r.status)}</Badge></TableCell>
             </TableRow>

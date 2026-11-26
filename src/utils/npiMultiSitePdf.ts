@@ -112,6 +112,7 @@ export function exportMultiSiteReport(stats: SiteStats[], year: string) {
   const tot = stats.reduce(
     (a, s) => ({
       revenue: a.revenue + s.revenue,
+      nreRevenue: a.nreRevenue + s.nreRevenue,
       lines: a.lines + s.lines,
       orders: a.orders + s.orders,
       openRevenue: a.openRevenue + s.openRevenue,
@@ -119,7 +120,7 @@ export function exportMultiSiteReport(stats: SiteStats[], year: string) {
       openLines: a.openLines + s.openLines,
       company: a.company + s.companyRevenue,
     }),
-    { revenue: 0, lines: 0, orders: 0, openRevenue: 0, closedRevenue: 0, openLines: 0, company: 0 }
+    { revenue: 0, nreRevenue: 0, lines: 0, orders: 0, openRevenue: 0, closedRevenue: 0, openLines: 0, company: 0 }
   );
   const groupNpvi = tot.company > 0 ? (tot.revenue / tot.company) * 100 : null;
   const leader = [...stats].sort((a, b) => b.revenue - a.revenue)[0];
@@ -134,6 +135,7 @@ export function exportMultiSiteReport(stats: SiteStats[], year: string) {
     { label: 'To Invoice (Open)', value: fmtEur(tot.openRevenue), accent: [245, 158, 11], tint: [255, 251, 235] },
     { label: 'Group NPVI', value: groupNpvi === null ? 'n/a' : `${groupNpvi.toFixed(1)}%`, accent: [168, 85, 247], tint: [250, 245, 255] },
     { label: 'Top Site', value: leader ? leader.label : '-', accent: [244, 63, 94], tint: [255, 241, 242] },
+    { label: 'NRE Revenue (SO1)', value: fmtEur(tot.nreRevenue), accent: [59, 130, 246], tint: [239, 246, 255] },
   ], 4);
 
   sectionTitle('NPI Revenue by Site');
@@ -221,6 +223,7 @@ export function exportMultiSiteReport(stats: SiteStats[], year: string) {
       { label: 'To Invoice (Open)', value: fmtEur(s.openRevenue), accent: [245, 158, 11], tint: [255, 251, 235] },
       { label: 'Avg Order Value', value: fmtEur(s.avgOrder), accent: [6, 182, 212], tint: [236, 254, 255] },
       { label: 'NPVI', value: s.npvi === null ? 'n/a' : `${s.npvi.toFixed(1)}%`, accent: [168, 85, 247], tint: [250, 245, 255] },
+      { label: 'NRE Revenue (SO1)', value: fmtEur(s.nreRevenue), accent: [59, 130, 246], tint: [239, 246, 255] },
     ], 4);
 
     if (s.topCustomers.length) {
