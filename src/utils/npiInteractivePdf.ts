@@ -176,13 +176,14 @@ export async function exportInteractiveGroupReport(data: InteractiveGroupData) {
   const nSites = data.sites.length;
   const nMonths = data.months.length;
   const nCust = data.custPages;
-  const perSite = nMonths + 1 + nCust;                    // month pages + matrix + customer pages
+  const perSite = nMonths + 2 + nCust;                    // annual + month pages + matrix + customer pages
   const OVERVIEW = 1;          // executive summary
   const GROUP = 2;             // group deep dive (site comparison + top group customers)
   const base = (si: number) => GROUP + si * perSite;
-  const pageOf = (si: number, mi: number) => base(si) + mi + 1;
-  const matrixOf = (si: number) => base(si) + nMonths + 1;
-  const custOf = (si: number, ci: number) => base(si) + nMonths + 1 + ci + 1;
+  const annualOf = (si: number) => base(si) + 1;
+  const pageOf = (si: number, mi: number) => annualOf(si) + mi + 1;
+  const matrixOf = (si: number) => annualOf(si) + nMonths + 1;
+  const custOf = (si: number, ci: number) => matrixOf(si) + ci + 1;
   const totalPages = GROUP + nSites * perSite;
 
 
@@ -213,7 +214,7 @@ export async function exportInteractiveGroupReport(data: InteractiveGroupData) {
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(6.5);
     pdf.setTextColor(100, 116, 139);
-    pdf.text('Interactive report - click EXEC SUMMARY / SITE / MONTH / CUSTOMER buttons to navigate. Works in any PDF reader.', M, ph - 6);
+    pdf.text('Interactive report - click EXEC SUMMARY / SITE / FULL YEAR / MONTH / CUSTOMER buttons to navigate. Works in any PDF reader.', M, ph - 6);
     pdf.text(`Page ${n} of ${totalPages}`, pw - M, ph - 6, { align: 'right' });
   };
 
@@ -264,28 +265,34 @@ export async function exportInteractiveGroupReport(data: InteractiveGroupData) {
     pdf.text(text, M, y);
   };
 
-  /** SITE / MONTH / CUSTOMER navigation strips. Returns the y after the strips. */
+  /** SITE / PERIOD / CUSTOMER navigation strips. Returns the y after the strips. */
   const controls = (
     si: number,
     mi: number | null,
     ci: number | null,
-    view: 'month' | 'matrix' | 'customer'
+    view: 'year' | 'month' | 'matrix' | 'customer'
   ) => {
     label('SITE', 29);
     const navW = 84;
     const sw = Math.min(52, (pw - 2 * M - navW - (nSites - 1) * 3) / nSites);
     data.sites.forEach((s, i) => {
       const target =
-        view === 'matrix' ? matrixOf(i) : view === 'customer' ? custOf(i, ci ?? 0) : pageOf(i, mi ?? 0);
+        view === 'matrix' ? matrixOf(i)
+          : view === 'customer' ? custOf(i, ci ?? 0)
+            : view === 'year' ? annualOf(i)
+              : pageOf(i, mi ?? 0);
       pill(s.label, M + i * (sw + 3), 31, sw, 7, i === si, target);
     });
     darkPill('< EXEC SUMMARY', pw - M - navW, 31, 40, OVERVIEW);
     darkPill('MONTHLY MATRIX', pw - M - 42, 31, 42, matrixOf(si));
 
-    label('MONTH', 45);
-    const mw = Math.min(20, (pw - 2 * M - (nMonths - 1) * 2.5) / nMonths);
+    label('PERIOD', 45);
+    const yearW = 32;
+    const monthsX = M + yearW + 3;
+    const mw = Math.min(20, (pw - M - monthsX - (nMonths - 1) * 2.5) / nMonths);
+    pill('FULL YEAR', M, 47, yearW, 7, view === 'year', annualOf(si));
     data.months.forEach((m, i) => {
-      pill(m.label, M + i * (mw + 2.5), 47, mw, 7, view === 'month' && mi === i, pageOf(si, i));
+      pill(m.label, monthsX + i * (mw + 2.5), 47, mw, 7, view === 'month' && mi === i, pageOf(si, i));
     });
 
     const S = data.sites[si];
@@ -362,7 +369,7 @@ export async function exportInteractiveGroupReport(data: InteractiveGroupData) {
     label('GO TO SITE', 29);
     const sw0 = Math.min(58, (pw - 2 * M - 44 - (nSites - 1) * 3) / nSites);
     data.sites.forEach((s, i) => {
-      pill(s.label, M + i * (sw0 + 3), 31, sw0, 7, i === 0, i === 0 ? GROUP : pageOf(i, nMonths - 1));
+      pill(s.label, M + i * (sw0 + 3), 31, sw0, 7, i === 0, i === 0 ? GROUP : annualOf(i));
     });
     darkPill('NPI PIPELINE >', pw - M - 42, 31, 42, matrixOf(0));
 
@@ -418,7 +425,7 @@ export async function exportInteractiveGroupReport(data: InteractiveGroupData) {
         if (d.section === 'body' && d.column.index === 0) {
           const S = data.sites.slice(1)[d.row.index];
           const si = data.sites.indexOf(S);
-          if (si > 0) pdf.link(d.cell.x, d.cell.y, d.cell.width, d.cell.height, { pageNumber: pageOf(si, nMonths - 1) });
+          if (si > 0) pdf.link(d.cell.x, d.cell.y, d.cell.width, d.cell.height, { pageNumber: annualOf(si) });
         }
       },
     });
@@ -489,7 +496,7 @@ export async function exportInteractiveGroupReport(data: InteractiveGroupData) {
     label('GO TO SITE', 29);
     const sw = Math.min(58, (pw - 2 * M - 84 - (nSites - 1) * 3) / nSites);
     data.sites.forEach((s, i) => {
-      pill(s.label, M + i * (sw + 3), 31, sw, 7, false, pageOf(i, nMonths - 1));
+      pill(s.label, M + i * (sw + 3), 31, sw, 7, false, annualOf(i));
     });
     darkPill('< EXEC SUMMARY', pw - M - 84, 31, 40, OVERVIEW);
     darkPill('MONTHLY MATRIX', pw - M - 42, 31, 42, matrixOf(0));
@@ -588,6 +595,106 @@ export async function exportInteractiveGroupReport(data: InteractiveGroupData) {
     footer(GROUP);
   }
 
+
+  // ---------- annual page per site (the default site landing page) ----------
+  data.sites.forEach((S, si) => {
+    const page = annualOf(si);
+    const fullYearLabel = data.params.planYear && data.params.planYear !== 'all'
+      ? `Full year ${data.params.planYear}`
+      : 'Full year';
+    pdf.setPage(page);
+    header(`${S.label}  |  ${fullYearLabel}`);
+    let y = controls(si, null, null, 'year');
+
+    const r = S.customers
+      .map(n => ({ n, v: S.custTotals[n] || 0 }))
+      .filter(x => x.v > 0)
+      .sort((a, b) => b.v - a.v);
+    const total = siteTotal(S);
+    const top10 = r.slice(0, 10).reduce((s, x) => s + x.v, 0);
+    const closed = data.months.reduce(
+      (sum, month) => sum + S.customers.reduce((a, c) => a + cellOf(S, c, month.k).c, 0), 0);
+    const open = data.months.reduce(
+      (sum, month) => sum + S.customers.reduce((a, c) => a + cellOf(S, c, month.k).o, 0), 0);
+    const yearNpvi = npvi(total, S.companyRevenue);
+
+    y = kpiGrid([
+      { label: 'Revenue (full year)', value: fmtEur(total), accent: [59, 130, 246], tint: [239, 246, 255] },
+      { label: 'Prototype Vitality Index (full year)', value: yearNpvi === null ? 'n/a' : fmtPp(yearNpvi), accent: [139, 92, 246], tint: [245, 243, 255] },
+      { label: 'Top 10 customers', value: fmtEur(top10), accent: [15, 23, 42], tint: [241, 245, 249] },
+      { label: 'Other customers', value: fmtEur(total - top10), accent: [100, 116, 139], tint: [248, 250, 252] },
+      { label: 'Invoiced (closed)', value: fmtEur(closed), accent: [16, 185, 129], tint: [236, 253, 245] },
+      { label: 'To invoice (open)', value: fmtEur(open), accent: [245, 158, 11], tint: [255, 251, 235] },
+      { label: 'Customers', value: String(S.customers.length), accent: [37, 99, 235], tint: [239, 246, 255] },
+      { label: 'NRE Revenue (SO1)', value: fmtEur(siteNre(S)), accent: [59, 130, 246], tint: [239, 246, 255] },
+    ], y);
+
+    sectionTitle(`Top 10 Customers - ${S.label} - ${fullYearLabel}`, y);
+    y += 6;
+
+    const max = Math.max(1, ...r.slice(0, 10).map(x => x.v));
+    const shown = r.slice(0, 10);
+    autoTable(pdf, {
+      startY: y,
+      head: [['#', 'Customer', 'Share', 'Revenue', '% of NPI Revenue', 'Prototype Vitality Index', 'Active months', 'Closed', 'Open']],
+      body: shown.map((x, j) => {
+        const cells = data.months.map(month => cellOf(S, x.n, month.k));
+        const c = cells.reduce((sum, cell) => ({ c: sum.c + cell.c, o: sum.o + cell.o }), { c: 0, o: 0 });
+        return [
+          String(j + 1),
+          clip(x.n, 38),
+          '',
+          fmtEur(x.v),
+          total > 0 ? `${((x.v / total) * 100).toFixed(1)}%` : '-',
+          npvi(x.v, S.companyRevenue) === null ? 'n/a' : fmtPp(npvi(x.v, S.companyRevenue)),
+          `${cells.filter(cell => cell.t > 0).length} of ${nMonths}`,
+          fmtEur(c.c),
+          fmtEur(c.o),
+        ];
+      }),
+      foot: [[
+        '', 'FULL YEAR TOTAL', '', fmtEur(total), '100.0%',
+        yearNpvi === null ? 'n/a' : fmtPp(yearNpvi), '-', fmtEur(closed), fmtEur(open),
+      ]],
+      margin: { left: M, right: M },
+      theme: 'grid',
+      styles: { fontSize: 7.6, cellPadding: 1.5, textColor: [30, 41, 59], lineColor: [226, 232, 240] },
+      headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 6.8, halign: 'left' },
+      footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: 'bold', fontSize: 7.6 },
+      alternateRowStyles: { fillColor: [249, 250, 252] },
+      columnStyles: {
+        0: { cellWidth: 9, halign: 'center', fontStyle: 'bold', textColor: [100, 116, 139] },
+        1: { cellWidth: 62 },
+        2: { cellWidth: 40 },
+        3: { cellWidth: 27, halign: 'right', fontStyle: 'bold' },
+        4: { cellWidth: 21, halign: 'right' },
+        5: { cellWidth: 24, halign: 'right' },
+        6: { cellWidth: 26, halign: 'right' },
+        7: { halign: 'right' },
+        8: { halign: 'right' },
+      },
+      didDrawCell: (d: any) => {
+        if (d.section !== 'body') return;
+        const row = shown[d.row.index];
+        if (!row) return;
+        if (d.column.index === 2) {
+          const bw = d.cell.width - 4;
+          const cy = d.cell.y + d.cell.height / 2 - 1.5;
+          pdf.setFillColor(226, 232, 240);
+          pdf.roundedRect(d.cell.x + 2, cy, bw, 3, 0.8, 0.8, 'F');
+          pdf.setFillColor(59, 130, 246);
+          pdf.roundedRect(d.cell.x + 2, cy, Math.max(0.8, (row.v / max) * bw), 3, 0.8, 0.8, 'F');
+        }
+        if (d.column.index === 1) {
+          const idx = S.customers.indexOf(row.n);
+          if (idx >= 0 && idx < nCust) {
+            pdf.link(d.cell.x, d.cell.y, d.cell.width, d.cell.height, { pageNumber: custOf(si, idx) });
+          }
+        }
+      },
+    });
+    footer(page);
+  });
 
   // ---------- month pages ----------
   data.sites.forEach((S, si) => {
