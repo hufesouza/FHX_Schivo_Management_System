@@ -1,6 +1,6 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { NormRow, SiteDataset, isOpenStatus, getSiteRevenueTarget } from '@/utils/npiOrderReport';
+import { NormRow, SiteDataset, isOpenStatus, getSiteRevenueTarget, appliesNpiOnlyFilter } from '@/utils/npiOrderReport';
 import { isNrePart } from '@/utils/npiNre';
 
 /**
@@ -66,7 +66,7 @@ export const buildInteractiveGroupData = (
     let rows: NormRow[] = ds.rows;
     if (year !== 'all') rows = rows.filter(r => r.date && String(r.date.getFullYear()) === year);
     const nreRows = rows.filter(r => r.date && isNrePart(r.part));
-    if (npiOnly && ds.hasNpiCol) rows = rows.filter(r => r.isNpi);
+    if (appliesNpiOnlyFilter(ds, npiOnly)) rows = rows.filter(r => r.isNpi);
     return {
       label,
       rows: rows.filter(r => r.date),

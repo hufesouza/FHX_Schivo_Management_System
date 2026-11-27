@@ -283,7 +283,7 @@ export function GroupReportDialog({ open, onOpenChange, sites }: Props) {
                 <div className="flex items-center gap-2 h-10">
                   <Switch checked={npiOnly} onCheckedChange={setNpiOnly} />
                   <span className="text-xs text-muted-foreground">
-                    Applies only to files that have an NPI column
+                    Applies to sites with an NPI column; PlainView includes all uploaded lines
                   </span>
                 </div>
               </div>

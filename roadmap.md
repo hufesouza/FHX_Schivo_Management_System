@@ -11,4 +11,9 @@
 # NRE 2026 reconciliation
 - [x] Compare the supplied source file with saved SO1 records.
 - [x] Correct shared ERP date parsing and verify dashboard/report year filtering.
-- [ ] Reconcile the requested 33 lines / approximately €146k: awaiting the source filter, since the supplied file contains 87 SO1 lines totaling €549,825.98.
+- [x] Reconcile the requested 33 lines / approximately €146k using the subsequently confirmed file.
+
+# PlainView report reconciliation
+- [x] Identify the missing 2026 revenue in saved data.
+- [x] Align group preview, standard PDF and interactive PDF with PlainView's uploaded population, preserving other sites and SO_Date year filtering.
+- [x] Verify the 2026 preview and generated interactive PDF with saved data: PlainView €1,508,756.39, 181 lines.

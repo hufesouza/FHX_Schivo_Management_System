@@ -215,6 +215,11 @@ export type SiteStats = {
 };
 
 
+// PlainView's uploaded sheet is already the selected reporting population.
+// Its NPI flag must not discard rows that the site dashboard includes.
+export const appliesNpiOnlyFilter = (ds: SiteDataset, npiOnly: boolean): boolean =>
+  ds.site !== 'plainview' && npiOnly && ds.hasNpiCol;
+
 export const computeSiteStats = (
   ds: SiteDataset,
   label: string,
@@ -224,7 +229,7 @@ export const computeSiteStats = (
   let rows = ds.rows;
   if (year !== 'all') rows = rows.filter(r => r.date && String(r.date.getFullYear()) === year);
   const nre = computeNreStats(rows);
-  if (npiOnly && ds.hasNpiCol) rows = rows.filter(r => r.isNpi);
+  if (appliesNpiOnlyFilter(ds, npiOnly)) rows = rows.filter(r => r.isNpi);
 
   const revenue = rows.reduce((s, r) => s + r.revenue, 0);
   const open = rows.filter(r => isOpenStatus(r.status));
